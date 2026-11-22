@@ -460,7 +460,7 @@ function setReg(on,quiet){
 const PDF='application/pdf';
 function docActs(d){
   let h='<button class="btn pri" data-rf="'+d.f+'" data-mime="'+PDF+'">Xem, '+d.pages+' tr.</button>'+
-    '<button class="btn" data-rf="'+d.f+'" data-mime="'+PDF+'" data-dlname="'+esc(d.dlname)+'">Tải PDF</button>';
+    '<button class="btn" data-rf="'+d.f+'" data-mime="'+PDF+'" data-dlname="'+esc(d.dlname)+'">'+(d.isorig?'Tải văn bản gốc (PDF)':'Tải PDF')+'</button>';
   if(d.orig) h+='<button class="btn" data-rf="'+d.orig.f+'" data-mime="'+d.orig.mime+'" data-dlname="'+esc(d.orig.name)+'">Tải bản gốc .'+d.orig.ext+'</button>';
   if(d.src) h+='<a class="btn" href="'+esc(d.src)+'" target="_blank" rel="noopener noreferrer">Google Drive ↗</a>';
   return h;
@@ -474,9 +474,9 @@ function linkActs(l){
 function mineTags(ns,detail){
   return ns.map(n=>'<span class="tag me" title="'+esc((M.arts.find(a=>a.n===n)||{}).title||'')+'">['+n+']'+(detail&&detail[n]?' '+esc(detail[n]):'')+'</span>').join('');
 }
-function listBtn(page){
-  const d=R.docs.find(x=>x.id===R.list_doc);
-  return '<button class="btn" data-rf="'+d.f+'" data-mime="'+PDF+'" data-page="'+page+'">Xem trong danh mục, tr. '+page+'</button>';
+function listBtn(page,doc){
+  const d=R.docs.find(x=>x.id===(doc||R.list_doc));
+  return '<button class="btn" data-rf="'+d.f+'" data-mime="'+PDF+'" data-page="'+page+'">Xem trong '+(doc?'phụ lục bổ sung':'danh mục')+', tr. '+page+'</button>';
 }
 function jRow(j){
   const st=j.status==='khop'?'<span class="tag ok">Khớp tên</span>':j.status==='gop'?'<span class="tag ok">Đã hợp nhất, có xác nhận</span>':'<span class="tag chk">Đổi tên hoặc gộp, cần kiểm</span>';
@@ -489,7 +489,7 @@ function jRow(j){
       '<div class="sm">'+esc(j.pub)+'</div>'+st+(j.mine.length?mineTags(j.mine,j.mine_d):'')+
       (j.notes.length?'<div class="sm">'+j.notes.map(esc).join(' ')+'</div>':'')+'</td>'+
     '<td data-l="Danh mục HĐGS ngành Ngôn ngữ học 2025">'+hd+'</td>'+
-    '<td data-l="Link"><div class="acts">'+linkActs(j.link)+listBtn(j.page)+'</div>'+
+    '<td data-l="Link"><div class="acts">'+linkActs(j.link)+listBtn(j.page,j.ldoc)+'</div>'+
       (j.link&&j.link.verified==='search-only'?'<div class="sm">Website chặn kiểm tra tự động; link lấy từ kết quả tìm kiếm.</div>':'')+'</td></tr>';
 }
 function nfs(s){return nf(String(s).normalize('NFC')).replace(/\s+/g,' ').trim()}
@@ -512,7 +512,7 @@ function buildReg(){
     h+='<div class="doc" id="rd-'+d.id+'"><div class="tt">'+esc(d.title)+'</div>'+(d.desc?'<div class="mt">'+esc(d.desc)+'</div>':'')+'<div class="acts">'+docActs(d)+'</div></div>';
   });
   if(open)h+='</div>';
-  h+='<h3 id="r-tc">Tạp chí xét ngành Ngôn ngữ học</h3><p class="lead">Lọc từ danh mục 2026 của Bộ KH&CN (341 tạp chí) bằng cách đối chiếu với '+R.hdgs_total+' tạp chí trong nước của danh mục HĐGS ngành Ngôn ngữ học 2025. Danh mục 2026 không có cột ngành. '+
+  h+='<h3 id="r-tc">Tạp chí xét ngành Ngôn ngữ học</h3><p class="lead">Lọc từ danh mục 2026 của Bộ KH&CN ('+esc(R.list_total||'341 tạp chí')+') bằng cách đối chiếu với '+R.hdgs_total+' tạp chí trong nước của danh mục HĐGS ngành Ngôn ngữ học 2025. Danh mục 2026 không có cột ngành. '+
      J.length+' tạp chí khớp: '+nk+' khớp tên, '+ng+' đã hợp nhất (có xác nhận trên trang của tạp chí), '+nc+' đổi tên hoặc gộp nhưng chưa xác nhận được nên cần kiểm. Điểm là khung điểm HĐGS ngành 2025. Link website đã được mở thử.</p>';
   h+='<div class="rfilter"><input id="rq" type="search" placeholder="Lọc theo tên, cơ quan, ISSN, có hoặc không dấu" aria-label="Lọc tạp chí">'+
     [['all','Tất cả',J.length],['khop','Khớp tên',nk],['gop','Đã hợp nhất',ng],['nghi','Cần kiểm',nc],['mine','Có bài của cô',nm],['link','Có link',nl]].map(([k,l,c])=>'<button data-rfil="'+k+'" aria-pressed="'+(k===RF)+'">'+l+' ('+c+')</button>').join('')+'</div><div id="rcount"></div>';
@@ -582,7 +582,7 @@ function judge(p,ignoreSt){
   if(p.main==='cond') return {c:false,t:'chk',why:'Chờ bản in ghi tác giả liên hệ'};
   if(p.kind==='proc'&&!p.scopus) return {c:false,t:'no',why:'Kỷ yếu không thuộc WoS/Scopus'};
   if(p.kind==='dom'&&!p.l1j) return {c:false,t:'no',why:'Tạp chí không có mức tối đa 1,0 điểm trong danh mục HĐGS 2025'};
-  if(p.kind==='dom'&&p.nnds&&o.strict) return {c:false,t:'no',why:'Kịch bản khắt khe: NNĐS không còn là loại 1'};
+  if(p.kind==='dom'&&p.nnds&&o.strict) return {c:false,t:'no',why:'Kịch bản khắt khe: NNĐS không được xếp loại 1'};
   if(p.risk==='field'&&o.field) return {c:false,t:'no',why:'Đã loại theo rủi ro phù hợp ngành'};
   const intl=p.kind==='intl'||(p.kind==='proc'&&p.scopus);
   return {c:true,t:'ok',why:intl?'Tính loại 1, quốc tế uy tín':'Tính loại 1, trong nước',intl};
@@ -635,7 +635,7 @@ function buildSc(){
     ['Ngoại ngữ phục vụ chuyên môn (PL I mục IV)',SC.lang.note,SC.lang.ok?'ok':'no',SC.lang.ok?'Đạt':'Chưa đạt','']];
   const nok=minRows.filter(x=>x[2]==='ok').length;
   let h='<h2>Tiêu chí Hương</h2><p class="lead">Bảng chấm theo '+esc(SC.basis)+' Dữ liệu gốc cập nhật '+esc(SC.updated)+'. Mọi thay đổi chị nhập ở đây được tính lại ngay. <span id="sc-saved" class="sc-save"></span></p>';
-  h+='<div class="opts"><label><input type="checkbox" data-sco="strict"'+(o.strict?' checked':'')+'> Kịch bản khắt khe: NNĐS không còn là loại 1</label>'+
+  h+='<div class="opts"><label><input type="checkbox" data-sco="strict"'+(o.strict?' checked':'')+'> Kịch bản khắt khe: NNĐS không được xếp loại 1</label>'+
      '<label><input type="checkbox" data-sco="field"'+(o.field?' checked':'')+'> Loại các bài có rủi ro phù hợp ngành</label>'+
      '<label>Hạn nộp hồ sơ <input type="date" data-sco="deadline" value="'+esc(deadlineDate())+'"></label></div>';
   h+='<div class="kpis" id="sc-sum">'+
@@ -705,7 +705,7 @@ function gaps(R0){
   if(!R0.phdOk) g.push(['Chưa đủ 3 năm từ ngày cấp bằng TS','Đủ từ '+fmtD(R0.p3)+'.']);
   const cond=R0.P.filter(p=>p.main==='cond'); if(cond.length) g.push(['Chờ bản in xác nhận tác giả liên hệ: '+cond.map(p=>'['+p.n+']').join(', '),'Có bản in thì bấm “Đã có bản in” để tính thêm.']);
   const nn2=R0.P.filter(p=>p.jd.c&&p.nnds).length;
-  if(nn2&&!LOC.opt.strict) g.push(['Rủi ro: '+nn2+' bài NNĐS đang được tính','NNĐS không có trong danh mục Bộ KH&CN 2026. Nếu kết quả xếp loại ra trước hạn nộp mà NNĐS không đạt loại 1 thì các bài này mất. Bật “Kịch bản khắt khe” để xem.']);
+  if(nn2&&!LOC.opt.strict) g.push(['Rủi ro: '+nn2+' bài NNĐS đang được tính','NNĐS đã được bổ sung vào danh mục Bộ KH&CN 2026 (Quyết định 2823 ngày 17/6/2026, STT 364) nhưng danh mục chưa có xếp loại. Nếu NNĐS không được xếp loại 1 thì các bài này mất. Bật “Kịch bản khắt khe” để xem.']);
   const fr=R0.P.filter(p=>p.jd.c&&p.risk==='field').length;
   if(fr&&!LOC.opt.field) g.push(['Rủi ro phù hợp ngành: '+fr+' bài đang tính','Nội dung thiên về giáo dục học; hội đồng xét theo nội dung (Điều 11.2).']);
   const r=readiness(); SC.comp.filter(c=>r.lv(c)===0).forEach(c=>g.push(['Năng lực '+c.id+' chưa có minh chứng: '+c.name,c.need]));
