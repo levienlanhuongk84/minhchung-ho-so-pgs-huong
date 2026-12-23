@@ -503,7 +503,7 @@ function filterJ(){
 }
 function buildReg(){
   const J=R.journals, nk=J.filter(j=>j.status==='khop').length, ng=J.filter(j=>j.status==='gop').length, nc=J.length-nk-ng, nm=J.filter(j=>j.mine.length).length, nl=J.filter(j=>j.link&&j.link.url).length;
-  let h='<h2>Quy định xét PGS</h2><p class="lead">Văn bản lấy từ <a href="'+esc(R.folder)+'" target="_blank" rel="noopener noreferrer">thư mục Google Drive ↗</a> và danh mục tạp chí trong hồ sơ. Tệp xem và tệp gốc đều được mã hoá như bài báo.</p>';
+  let h='<h2>Quy định xét PGS</h2><p class="lead">Thông tư 116/2026/TT-BGDĐT là văn bản chính thức. Các bản dự thảo giữ lại để đối chiếu, lấy từ <a href="'+esc(R.folder)+'" target="_blank" rel="noopener noreferrer">thư mục Google Drive ↗</a>. Tệp xem và tệp gốc đều được mã hoá như bài báo.</p>';
   h+='<h3 id="r-alert">Lưu ý cho hồ sơ</h3><div class="alerts">'+R.alerts.map(a=>'<div class="alert"><b>'+esc(a.t)+'</b><span>'+esc(a.d)+'</span></div>').join('')+'</div>';
   h+='<h3 id="r-docs">Văn bản</h3>';
   let open=false;
@@ -580,36 +580,41 @@ function judge(p,ignoreSt){
   if(!ignoreSt&&p.st!=='pub') return {c:false,t:'pend',why:'Đang chờ đăng; sẽ tính khi có số xuất bản'};
   if(p.main===false) return {c:false,t:'no',why:p.role==='Cần xác nhận'?'Chưa rõ vai trò tác giả':'Đồng tác giả, không phải tác giả chính'};
   if(p.main==='cond') return {c:false,t:'chk',why:'Chờ bản in ghi tác giả liên hệ'};
-  if(p.kind==='proc'&&!p.scopus) return {c:false,t:'no',why:'Kỷ yếu không thuộc WoS/Scopus'};
+  if(p.kind==='proc'&&!p.scopus&&!p.l1j) return {c:false,t:'no',why:'Kỷ yếu không có mức tối đa từ 1,0 điểm trong danh mục HĐGS 2025'};
+  if(p.kind==='proc'&&!p.scopus&&p.pb==='cond') return {c:false,t:'chk',why:'Chờ xác nhận kỷ yếu có phản biện khoa học (Điều 3.3, 29.5)'};
   if(p.kind==='dom'&&!p.l1j) return {c:false,t:'no',why:'Tạp chí không có mức tối đa 1,0 điểm trong danh mục HĐGS 2025'};
   if(p.kind==='dom'&&p.nnds&&o.strict) return {c:false,t:'no',why:'Kịch bản khắt khe: NNĐS không được xếp loại 1'};
   if(p.risk==='field'&&o.field) return {c:false,t:'no',why:'Đã loại theo rủi ro phù hợp ngành'};
   const intl=p.kind==='intl'||(p.kind==='proc'&&p.scopus);
+  if(!intl&&o.intl) return {c:false,t:'no',why:'Kịch bản chỉ tính công bố quốc tế uy tín'};
   return {c:true,t:'ok',why:intl?'Tính loại 1, quốc tế uy tín':'Tính loại 1, trong nước',intl};
 }
 function bookSub(b){return b.role==='chu'?2:1}
 function deadlineDate(){return LOC.deadline||SC.deadline}
 function compute(){
   const P=pubs(), B=books(), S=sups();
-  let intl=0,dom=0,procI=0,pi=0,pd=0;
+  let intl=0,dom=0,procI=0,procD=0,q3=0,pi=0,pd=0;
   P.forEach(p=>{const j=judge(p);p.jd=j;
-    if(j.c){if(p.kind==='proc')procI++;else if(j.intl)intl++;else dom++}
+    if(j.c){if(j.intl&&/^Q[1-3]$/.test(p.q||''))q3++;if(p.kind==='proc'){j.intl?procI++:procD++}else if(j.intl)intl++;else dom++}
     else if(p.st!=='pub'){const k=judge(p,true);p.jdp=k;if(k.c){k.intl?pi++:pd++}}});
-  const procCap=Math.floor(SC.req.intl/3); const procUsed=Math.min(procI,procCap);
-  const intlAll=intl+procUsed;
-  const bsub=B.filter(b=>b.st==='pub').reduce((s,b)=>s+bookSub(b),0);
-  const bpend=B.filter(b=>b.st!=='pub').reduce((s,b)=>s+bookSub(b),0);
+  /* Kỷ yếu tính tối đa 1/3 tổng số công bố theo yêu cầu, làm tròn xuống (PL I mục III, ghi chú 5c) */
+  const procUsed=Math.min(procI,SC.req.proc), procDom=Math.min(procD,SC.req.proc-procUsed);
+  const intlAll=intl+procUsed; dom+=procDom;
+  const bsub=Math.min(SC.req.book,B.filter(b=>b.st==='pub').reduce((s,b)=>s+bookSub(b),0));
+  const bpend=Math.min(SC.req.book-bsub,B.filter(b=>b.st!=='pub').reduce((s,b)=>s+bookSub(b),0));
   const l1=intlAll+dom+bsub;
   const supW=S.filter(s=>s.st==='qd'||s.st==='xn').reduce((t,s)=>t+(s.role==='chinh'?1:.5),0);
   const supP=S.filter(s=>s.st==='bv').reduce((t,s)=>t+(s.role==='chinh'?1:.5),0);
   const th=SC.teach.map(t=>{const v=LOC.teach[t.y];return {y:t.y,h:v==null||v===''?null:+v}});
-  const n180=th.filter(t=>t.h!=null&&t.h>=180).length, n90=th.filter(t=>t.h!=null&&t.h>=90).length, nfill=th.filter(t=>t.h!=null).length;
-  const teachOk=n180>=3||n90>=6;
+  /* 540 giờ trong 3 đến 6 năm học, mỗi năm chỉ tính từ 90 đến 180 giờ (PL I mục III) */
+  const okY=th.filter(t=>t.h!=null&&t.h>=90).map(t=>Math.min(180,t.h)).sort((a,b)=>b-a).slice(0,6);
+  const nfill=th.filter(t=>t.h!=null).length, n90=okY.length, hSum=okY.reduce((a,b)=>a+b,0);
+  const teachOk=n90>=3&&hSum>=540;
   const prog=SC.prog.map(g=>Object.assign({},g,LOC.prog[g.id]!=null?{ok:LOC.prog[g.id]}:{}));
   const progOk=prog.some(g=>g.ok);
   const phd=new Date(SC.phd), dl=new Date(deadlineDate()), p3=new Date(phd);p3.setFullYear(p3.getFullYear()+3);
   const phdOk=dl>=p3;
-  return {P,B,S,intl,intlAll,dom,procI,procUsed,bsub,bpend,l1,pi,pd,supW,supP,th,n180,n90,nfill,teachOk,prog,progOk,phdOk,p3,dl};
+  return {P,B,S,intl,intlAll,dom,procI,procUsed,bsub,bpend,l1,q3,pi,pd,supW,supP,th,n90,hSum,nfill,teachOk,prog,progOk,phdOk,p3,dl};
 }
 const fmtD=d=>d.toLocaleDateString('vi-VN');
 const T=(k,t)=>'<span class="tag '+k+'">'+esc(t)+'</span>';
@@ -624,56 +629,59 @@ function readiness(){
   return {tot:tot/tw,per,lv};
 }
 function buildSc(){
-  const R0=compute(), r=readiness(), o=LOC.opt, need=SC.req.l1-R0.l1;
+  const R0=compute(), r=readiness(), o=LOC.opt, need=SC.req.l1-R0.l1, intlOk=R0.intlAll>=SC.req.intl&&R0.q3>=SC.req.q3;
   const minRows=[
-    ['Có bằng tiến sĩ đủ 3 năm (Điều 9)','Bằng TS '+fmtD(new Date(SC.phd))+'; đủ 3 năm từ '+fmtD(R0.p3),R0.phdOk?'ok':'no',R0.phdOk?'Đạt':'Chưa đủ',R0.phdOk?'':'Hạn nộp phải sau '+fmtD(R0.p3)],
-    ['Giảng dạy trực tiếp: 3 năm × 180 giờ hoặc 6 năm × 90 giờ, không quy đổi','Đã nhập '+R0.nfill+'/6 năm; '+R0.n180+' năm ≥ 180 giờ; '+R0.n90+' năm ≥ 90 giờ',R0.teachOk?'ok':R0.nfill?'no':'chk',R0.teachOk?'Đạt':R0.nfill?'Chưa đạt':'Chưa có số liệu','Nhập giờ ở mục Giảng dạy; không tính lớp dự khóa Lào – Campuchia'],
-    ['Hướng dẫn: 01 TS hoặc 02 ThS (chính ×1, phụ ×0,5)',nn(R0.supW)+' suất'+(R0.supP?'; thêm '+nn(R0.supP)+' nếu có xác nhận':''),R0.supW>=2?'ok':'no',R0.supW>=2?'Đạt':'Chưa đạt',''],
-    ['Tham gia phát triển 01 chương trình hoặc 01 học phần mới đã dùng',R0.prog.map(g=>g.ok?'Đủ minh chứng':'Thiếu văn bản áp dụng').join('; '),R0.progOk?'ok':'chk',R0.progOk?'Đạt':'Thiếu minh chứng',R0.progOk?'':'Xin văn bản đưa chương trình vào áp dụng'],
-    ['12 công bố loại 1, ứng viên là tác giả chính, sau ngày cấp bằng TS',R0.l1+' (quốc tế '+R0.intlAll+', trong nước '+R0.dom+', sách thay thế '+R0.bsub+')',R0.l1>=SC.req.l1?'ok':'no',R0.l1>=SC.req.l1?'Đạt':'Thiếu '+need,''],
-    ['Trong đó tối thiểu 03 công bố quốc tế uy tín (khối III, IV)',R0.intlAll+' bài',R0.intlAll>=SC.req.intl?'ok':'no',R0.intlAll>=SC.req.intl?'Đạt':'Thiếu '+(SC.req.intl-R0.intlAll),''],
+    ['Có bằng tiến sĩ đủ 3 năm (Điều 6.2)','Bằng TS '+fmtD(new Date(SC.phd))+'; đủ 3 năm từ '+fmtD(R0.p3),R0.phdOk?'ok':'no',R0.phdOk?'Đạt':'Chưa đủ',R0.phdOk?'':'Hạn nộp phải sau '+fmtD(R0.p3)],
+    ['Giảng dạy trực tiếp: tối thiểu 540 giờ trong 3 đến 6 năm học, mỗi năm tính từ 90 đến 180 giờ','Đã nhập '+R0.nfill+'/'+R0.th.length+' năm; '+R0.n90+' năm được tính, tổng '+R0.hSum+' giờ',R0.teachOk?'ok':R0.nfill?'no':'chk',R0.teachOk?'Đạt':R0.nfill?'Chưa đạt':'Chưa có số liệu','Nhập giờ ở mục Giảng dạy; không tính lớp dự khóa Lào – Campuchia'],
+    ['Hướng dẫn: 01 TS hoặc 02 ThS, được kết hợp (chính ×1, phụ ×0,5)',nn(R0.supW)+' suất'+(R0.supP?'; thêm '+nn(R0.supP)+' nếu có xác nhận':''),R0.supW>=2?'ok':'no',R0.supW>=2?'Đạt':'Chưa đạt',''],
+    ['Tham gia một hoạt động: phát triển 01 chương trình; xây dựng 01 học phần mới; biên soạn 01 sách phục vụ đào tạo',R0.prog.map(g=>g.ok?'Đủ minh chứng':g.miss).join('; '),R0.progOk?'ok':'chk',R0.progOk?'Đạt':'Thiếu minh chứng',R0.progOk?'':'Xin xác nhận sách 2024 dùng trong đào tạo trình độ đại học'],
+    [SC.req.l1+' công bố loại 1, ứng viên là tác giả chính, sau ngày cấp bằng TS (khối III)',R0.l1+' (quốc tế '+R0.intlAll+', trong nước '+R0.dom+', sách thay thế '+R0.bsub+')',R0.l1>=SC.req.l1?'ok':'no',R0.l1>=SC.req.l1?'Đạt':'Thiếu '+need,''],
+    ['Trong đó ít nhất 02 công bố Q3 trở lên và 02 công bố quốc tế uy tín khác',R0.intlAll+' bài quốc tế, '+R0.q3+' bài từ Q3 trở lên',intlOk?'ok':'no',intlOk?'Đạt':'Chưa đạt','Hạng theo JCR hoặc SJR năm công bố, theo lĩnh vực phù hợp với nội dung bài'],
     ['Ngoại ngữ phục vụ chuyên môn (PL I mục IV)',SC.lang.note,SC.lang.ok?'ok':'no',SC.lang.ok?'Đạt':'Chưa đạt','']];
   const nok=minRows.filter(x=>x[2]==='ok').length;
   let h='<h2>Tiêu chí Hương</h2><p class="lead">Bảng chấm theo '+esc(SC.basis)+' Dữ liệu gốc cập nhật '+esc(SC.updated)+'. Mọi thay đổi chị nhập ở đây được tính lại ngay. <span id="sc-saved" class="sc-save"></span></p>';
   h+='<div class="opts"><label><input type="checkbox" data-sco="strict"'+(o.strict?' checked':'')+'> Kịch bản khắt khe: NNĐS không được xếp loại 1</label>'+
      '<label><input type="checkbox" data-sco="field"'+(o.field?' checked':'')+'> Loại các bài có rủi ro phù hợp ngành</label>'+
+     '<label><input type="checkbox" data-sco="intl"'+(o.intl?' checked':'')+'> Chỉ tính công bố quốc tế (khi không tạp chí trong nước nào được xếp loại 1)</label>'+
      '<label>Hạn nộp hồ sơ <input type="date" data-sco="deadline" value="'+esc(deadlineDate())+'"></label></div>';
   h+='<div class="kpis" id="sc-sum">'+
-    kpi(R0.l1>=12?'good':'bad','Công bố loại 1, tác giả chính',R0.l1,SC.req.l1,R0.l1>=12?'Đã đủ':'Còn thiếu '+need+(R0.pi+R0.pd+R0.bpend?'; đang chờ: '+(R0.pi+R0.pd)+' bài, sách thay thế '+R0.bpend:''),
+    kpi(R0.l1>=SC.req.l1?'good':'bad','Công bố loại 1, tác giả chính',R0.l1,SC.req.l1,R0.l1>=SC.req.l1?'Đã đủ, dư '+(-need)+'; đang chờ: '+(R0.pi+R0.pd)+' bài':'Còn thiếu '+need+(R0.pi+R0.pd+R0.bpend?'; đang chờ: '+(R0.pi+R0.pd)+' bài, sách thay thế '+R0.bpend:''),
       bar([[R0.intlAll,'b1'],[R0.dom,'b2'],[R0.bsub,'b3']],SC.req.l1)+'<div class="legend"><span style="--c:var(--accent)">Quốc tế '+R0.intlAll+'</span><span style="--c:var(--orange)">Trong nước '+R0.dom+'</span><span style="--c:#9b86b8">Sách thay thế '+R0.bsub+'</span></div>')+
-    kpi(R0.intlAll>=3?'good':'bad','Quốc tế uy tín (WoS/Scopus)',R0.intlAll,SC.req.intl,R0.intlAll>=3?'Đã đủ':'Còn thiếu',bar([[R0.intlAll,'b1']],SC.req.intl))+
+    kpi(intlOk?'good':'bad','Quốc tế uy tín (WoS/Scopus)',R0.intlAll,SC.req.intl,(intlOk?'Đã đủ':'Còn thiếu')+'; '+R0.q3+' bài từ Q3 trở lên',bar([[R0.intlAll,'b1']],SC.req.intl))+
     kpi(R0.supW>=2?'good':'bad','Hướng dẫn thạc sĩ (suất)',nn(R0.supW),2,R0.supP?'Thêm '+nn(R0.supP)+' nếu có xác nhận':'',bar([[R0.supW,'b1']],2))+
     kpi(nok===minRows.length?'good':'warn','Yêu cầu tối thiểu đạt',nok,minRows.length,'Thiếu một mục là chưa đủ điều kiện',bar([[nok,'b1']],minRows.length))+
     kpi('warn','Mức minh chứng năng lực (tham khảo)',Math.round(r.tot*100)+'%',null,'TC1 '+Math.round(r.per[1]*100)+'% · TC2 '+Math.round(r.per[2]*100)+'% · TC3 '+Math.round(r.per[3]*100)+'%. Không phải điểm chính thức')+'</div>';
   h+='<h3 id="sc-gap">Còn thiếu gì</h3><div class="gap">'+gaps(R0).map(g=>'<div class="alert"><b>'+esc(g[0])+'</b><span>'+esc(g[1])+'</span></div>').join('')+'</div>';
-  h+='<h3 id="sc-min">Yêu cầu tối thiểu (đạt hoặc không đạt)</h3><p class="lead">PL I mục III. Điểm năng lực không bù được cho yêu cầu tối thiểu (Điều 12).</p><table class="jt sc"><thead><tr><th>Yêu cầu</th><th>Hiện có</th><th>Kết quả</th></tr></thead><tbody>'+
+  h+='<h3 id="sc-min">Yêu cầu tối thiểu (đạt hoặc không đạt)</h3><p class="lead">PL I mục III. Điểm năng lực không bù được cho yêu cầu tối thiểu (Điều 8.2).</p><table class="jt sc"><thead><tr><th>Yêu cầu</th><th>Hiện có</th><th>Kết quả</th></tr></thead><tbody>'+
     minRows.map(x=>'<tr><td data-l="Yêu cầu"><div class="nm">'+esc(x[0])+'</div></td><td data-l="Hiện có">'+esc(x[1])+(x[4]?'<div class="sm">'+esc(x[4])+'</div>':'')+'</td><td data-l="Kết quả" class="r">'+T(x[2],x[3])+'</td></tr>').join('')+'</tbody></table>';
-  h+='<h3 id="sc-pub">Công bố sau ngày cấp bằng TS ('+R0.P.length+')</h3><p class="lead">Chỉ tính bài chị là tác giả chính (tác giả thứ nhất hoặc tác giả liên hệ). Trong nước tính loại 1 khi tạp chí có mức tối đa 1,0 điểm trong danh mục HĐGS 2025 (giai đoạn chuyển tiếp, Điều 29.4). Kỷ yếu WoS/Scopus tính tối đa '+Math.floor(SC.req.intl/3)+' bài vào phần quốc tế.</p>'+
+  h+='<h3 id="sc-pub">Công bố sau ngày cấp bằng TS ('+R0.P.length+')</h3><p class="lead">Chỉ tính bài chị là tác giả chính (tác giả thứ nhất hoặc tác giả liên hệ). Khi Bộ KH&CN chưa có kết quả xếp loại, bài trong nước tính loại 1 nếu tạp chí hoặc kỷ yếu có mức tối đa từ 1,0 điểm trong danh mục HĐGS 2025 (Điều 29.5). Kỷ yếu tính tối đa '+SC.req.proc+' bài. Khi đã có kết quả xếp loại, bài trong nước chỉ tính nếu tạp chí được xếp loại 1 (Điều 3.5). Hạng Q ghi theo lĩnh vực Linguistics and Language.</p>'+
     '<table class="jt sc"><thead><tr><th>TT</th><th>Công bố</th><th>Vai trò, ngày</th><th>Tính loại 1</th></tr></thead><tbody>'+R0.P.map(pubRow).join('')+'</tbody></table>';
-  h+='<h3 id="sc-sub">Sách chuyên khảo dùng thay công bố</h3><p class="lead">Khối III: chủ biên thay tối đa 02, đồng chủ biên thay tối đa 01 công bố loại 1. Chỉ tính khi sách đã xuất bản.</p><table class="jt sc"><tbody>'+
+  h+='<h3 id="sc-sub">Sách chuyên khảo, giáo trình dùng thay công bố</h3><p class="lead">Khối III: chủ biên 01 sách thay 02, đồng chủ biên thay 01 công bố loại 1; tổng cộng không quá 04. Chỉ tính khi sách đã xuất bản và được công nhận. Sách tham khảo không thuộc diện này.</p><table class="jt sc"><tbody>'+
     R0.B.map(b=>'<tr><td data-l="Sách"><div class="nm">'+esc(b.t)+'</div><div class="sm">'+(b.role==='chu'?'Chủ biên':'Đồng chủ biên')+' · thay '+bookSub(b)+' công bố'+(b.note?' · '+esc(b.note):'')+'</div></td><td data-l="Trạng thái" class="r"><select data-scs="b:'+esc(b.id)+'" data-f="st"'+(b.user?' data-u="books"':'')+'><option value="pend"'+(b.st!=='pub'?' selected':'')+'>Chưa xuất bản</option><option value="pub"'+(b.st==='pub'?' selected':'')+'>Đã xuất bản, có ISBN</option></select>'+(b.user?' <button class="btn" data-scdel="books:'+esc(b.id)+'">Xoá</button>':'')+'</td></tr>').join('')+'</tbody></table>';
   const stL={qd:'Có QĐ cấp bằng',xn:'Có xác nhận đã hoàn thành điều kiện',bv:'Đã bảo vệ, chưa có xác nhận',dang:'Đang hướng dẫn'};
-  h+='<h3 id="sc-sup">Hướng dẫn sau đại học</h3><p class="lead">Chính ×1, phụ hoặc đồng hướng dẫn ×0,5. Tính khi có QĐ cấp bằng hoặc cơ sở xác nhận đã bảo vệ và hoàn thành mọi điều kiện.</p><table class="jt sc"><tbody>'+
+  h+='<h3 id="sc-sup">Hướng dẫn sau đại học</h3><p class="lead">Chính ×1, phụ hoặc đồng hướng dẫn ×0,5. Tính khi có QĐ cấp bằng hoặc cơ sở đào tạo xác nhận đã bảo vệ, chỉnh sửa xong và chỉ còn thủ tục cấp bằng.</p><table class="jt sc"><tbody>'+
     R0.S.map(s=>'<tr><td data-l="Học viên"><div class="nm">'+esc(s.who)+'</div><div class="sm">'+(s.role==='chinh'?'Hướng dẫn chính':'Hướng dẫn phụ')+(s.note?' · '+esc(s.note):'')+'</div></td><td data-l="Trạng thái" class="r"><select data-scs="s:'+esc(s.id)+'" data-f="st"'+(s.user?' data-u="sup"':'')+'>'+Object.entries(stL).map(([k,l])=>'<option value="'+k+'"'+(s.st===k?' selected':'')+'>'+l+'</option>').join('')+'</select>'+(s.user?' <button class="btn" data-scdel="sup:'+esc(s.id)+'">Xoá</button>':'')+'</td></tr>').join('')+'</tbody></table>';
-  h+='<h3 id="sc-teach">Giờ trực tiếp giảng dạy</h3><p class="lead">Chỉ tính giờ thực tế dạy lý thuyết, thực hành từ trình độ đại học, có phân công và xác nhận; không quy đổi, không tính hướng dẫn luận văn. Điền số giờ khi có xác nhận của Học viện Quân y.</p><table class="jt sc"><tbody>'+
-    R0.th.map(t=>'<tr><td data-l="Năm học"><div class="nm">'+esc(t.y)+'</div></td><td data-l="Số giờ" class="r"><input type="number" min="0" step="1" inputmode="numeric" data-sct="'+esc(t.y)+'" value="'+(t.h==null?'':t.h)+'" placeholder="giờ"> '+(t.h==null?T('chk','Chưa nhập'):t.h>=180?T('ok','≥ 180'):t.h>=90?T('chk','≥ 90'):T('no','< 90'))+'</td></tr>').join('')+'</tbody></table>';
-  h+='<h3 id="sc-prog">Chương trình đào tạo, học phần</h3><table class="jt sc"><tbody>'+R0.prog.map(g=>'<tr><td data-l="Nội dung"><div class="nm">'+esc(g.t)+'</div><div class="sm">'+esc(g.note)+'</div></td><td data-l="Minh chứng" class="r"><label><input type="checkbox" data-scg="'+esc(g.id)+'"'+(g.ok?' checked':'')+'> Đã có văn bản áp dụng</label></td></tr>').join('')+'</tbody></table>';
+  h+='<h3 id="sc-teach">Giờ trực tiếp giảng dạy</h3><p class="lead">Chỉ tính giờ thực tế dạy lý thuyết, thực hành từ trình độ đại học, có phân công và xác nhận; không quy đổi, không tính hướng dẫn luận văn. Năm dưới 90 giờ không tính; năm trên 180 giờ chỉ tính 180. Chỉ tính từ ngày cấp bằng TS 16/11/2023. Giờ tích lũy trước 01/02/2027 còn được quy đổi theo Quyết định 37/2018 nếu nộp trước 01/02/2030 và ít nhất 50% định mức mỗi năm là giờ trực tiếp (Điều 29.6).</p><table class="jt sc"><tbody>'+
+    R0.th.map(t=>'<tr><td data-l="Năm học"><div class="nm">'+esc(t.y)+'</div></td><td data-l="Số giờ" class="r"><input type="number" min="0" step="1" inputmode="numeric" data-sct="'+esc(t.y)+'" value="'+(t.h==null?'':t.h)+'" placeholder="giờ"> '+(t.h==null?T('chk','Chưa nhập'):t.h>=90?T('ok','Tính '+Math.min(180,t.h)+' giờ'):T('no','Dưới 90, không tính'))+'</td></tr>').join('')+'</tbody></table>';
+  h+='<h3 id="sc-prog">Chương trình đào tạo, học phần, sách phục vụ đào tạo</h3><table class="jt sc"><tbody>'+R0.prog.map(g=>'<tr><td data-l="Nội dung"><div class="nm">'+esc(g.t)+'</div><div class="sm">'+esc(g.note)+'</div></td><td data-l="Minh chứng" class="r"><label><input type="checkbox" data-scg="'+esc(g.id)+'"'+(g.ok?' checked':'')+'> Đã đủ minh chứng</label></td></tr>').join('')+'</tbody></table>';
   const lvL=['Thiếu','Một phần','Đủ'], lvK=['no','chk','ok'];
-  h+='<h3 id="sc-comp">Đánh giá năng lực theo tiêu chuẩn</h3><p class="lead">Trọng số tối thiểu: TC1 ≥ 30%, TC2 ≥ 30%, TC3 ≥ 20%. Cơ sở đào tạo công bố thang điểm cụ thể trước khi nhận hồ sơ, nên ở đây chỉ theo dõi mức minh chứng.</p><table class="jt sc"><thead><tr><th>TT</th><th>Tiêu chí</th><th>Đã có / cần bổ sung</th><th>Mức</th></tr></thead><tbody>'+
+  h+='<h3 id="sc-comp">Đánh giá năng lực theo tiêu chuẩn</h3><p class="lead">Trọng số tối thiểu: TC1 ≥ 30%, TC2 ≥ 30%, TC3 ≥ 20% (PL I mục I). Cơ sở đào tạo công bố thang điểm cụ thể trước khi nhận hồ sơ, nên ở đây chỉ theo dõi mức minh chứng.</p><table class="jt sc"><thead><tr><th>TT</th><th>Tiêu chí</th><th>Đã có / cần bổ sung</th><th>Mức</th></tr></thead><tbody>'+
     SC.comp.map(c=>{const v=r.lv(c);return '<tr><td class="c">'+c.id+'</td><td data-l="Tiêu chí"><div class="nm">'+esc(c.name)+'</div><div class="sm">Tỷ trọng ≥ '+c.w+'%</div></td><td data-l="Minh chứng"><div>'+esc(c.have)+'</div><div class="sm">Cần: '+esc(c.need)+'</div></td><td data-l="Mức" class="r"><select data-scc="'+c.id+'">'+lvL.map((l,i)=>'<option value="'+i+'"'+(v===i?' selected':'')+'>'+l+'</option>').join('')+'</select> '+T(lvK[v],lvL[v])+'</td></tr>'}).join('')+'</tbody></table>';
-  h+='<h3 id="sc-gen">Điều kiện chung</h3><table class="jt sc"><tbody>'+SC.general.map(g=>{const v=LOC.gen[g.id]!=null?LOC.gen[g.id]:'';return '<tr><td data-l="Điều kiện"><div class="nm">'+esc(g.t)+'</div><div class="sm">'+esc(g.note)+'</div></td><td data-l="Trạng thái" class="r"><select data-scx="'+g.id+'"><option value=""'+(v===''?' selected':'')+'>Chưa kiểm</option><option value="1"'+(v==='1'?' selected':'')+'>Đã kiểm, đạt</option><option value="0"'+(v==='0'?' selected':'')+'>Có vấn đề</option></select></td></tr>'}).join('')+'</tbody></table>';
+  const genT=L=>'<table class="jt sc"><tbody>'+L.map(g=>{const v=LOC.gen[g.id]!=null?LOC.gen[g.id]:g.ok===true?'1':'';return '<tr><td data-l="Điều kiện"><div class="nm">'+esc(g.t)+'</div><div class="sm">'+esc(g.note)+'</div></td><td data-l="Trạng thái" class="r"><select data-scx="'+g.id+'"><option value=""'+(v===''?' selected':'')+'>Chưa kiểm</option><option value="1"'+(v==='1'?' selected':'')+'>Đã kiểm, đạt</option><option value="0"'+(v==='0'?' selected':'')+'>Có vấn đề</option></select></td></tr>'}).join('')+'</tbody></table>';
+  h+='<h3 id="sc-gen">Điều kiện chung</h3>'+genT(SC.general);
+  h+='<h3 id="sc-dos">Hồ sơ phải nộp (Điều 15)</h3><p class="lead">Hồ sơ điện tử, bằng tiếng Việt hoặc tiếng Anh. Biểu mẫu do cơ sở đào tạo quy định, nên Mẫu 01 cũ chỉ còn là nguồn dữ liệu.</p>'+genT(SC.dossier);
   h+='<h3 id="sc-add">Thêm công trình hoặc tiêu chuẩn mới</h3>'+
     '<form class="scf" data-scf="pub"><b class="wide">Bài báo, báo cáo</b><label class="wide">Tên bài<input name="t" required></label><label>Tạp chí hoặc kỷ yếu<input name="j" required placeholder="vd. Ngôn ngữ, JLTR"></label>'+
-    '<label>Loại<select name="kind"><option value="intl">Tạp chí quốc tế WoS/Scopus</option><option value="dom1">Trong nước, HĐGS 2025 tối đa 1,0 điểm</option><option value="dom0">Trong nước, dưới 1,0 hoặc ngoài danh mục</option><option value="procS">Kỷ yếu thuộc WoS/Scopus</option><option value="proc">Kỷ yếu khác</option></select></label>'+
+    '<label>Loại<select name="kind"><option value="intl">Tạp chí quốc tế WoS/Scopus</option><option value="dom1">Trong nước, HĐGS 2025 tối đa 1,0 điểm</option><option value="dom0">Trong nước, dưới 1,0 hoặc ngoài danh mục</option><option value="procS">Kỷ yếu thuộc WoS/Scopus</option><option value="procH">Kỷ yếu hội thảo quốc tế, có phản biện và ISBN</option><option value="proc">Kỷ yếu khác</option></select></label>'+
     '<label>Vai trò<select name="role">'+ROLE_MAIN.map(x=>'<option>'+x+'</option>').join('')+'<option>Đồng tác giả</option></select></label>'+
     '<label>Trạng thái<select name="st"><option value="pub">Đã đăng</option><option value="pend">Đang chờ đăng</option></select></label><label>Tháng, năm<input name="date" placeholder="vd. 12/2026"></label>'+
     '<label>Hạng (nếu quốc tế)<select name="q"><option value="">Không rõ</option><option>Q1</option><option>Q2</option><option>Q3</option><option>Q4</option></select></label>'+
     '<div class="row"><label style="flex-direction:row;gap:6px"><input type="checkbox" name="risk"> Nội dung thiên về giáo dục học (rủi ro phù hợp ngành)</label><button class="btn pri">Thêm bài</button></div></form>'+
-    '<form class="scf" data-scf="books"><b class="wide">Sách chuyên khảo</b><label class="wide">Tên sách<input name="t" required></label><label>Vai trò<select name="role"><option value="chu">Chủ biên</option><option value="dong">Đồng chủ biên</option></select></label><label>Trạng thái<select name="st"><option value="pub">Đã xuất bản, có ISBN</option><option value="pend">Chưa xuất bản</option></select></label><div class="row"><button class="btn pri">Thêm sách</button></div></form>'+
+    '<form class="scf" data-scf="books"><b class="wide">Sách chuyên khảo hoặc giáo trình</b><label class="wide">Tên sách<input name="t" required></label><label>Vai trò<select name="role"><option value="chu">Chủ biên</option><option value="dong">Đồng chủ biên</option></select></label><label>Trạng thái<select name="st"><option value="pub">Đã xuất bản, có ISBN</option><option value="pend">Chưa xuất bản</option></select></label><div class="row"><button class="btn pri">Thêm sách</button></div></form>'+
     '<form class="scf" data-scf="sup"><b class="wide">Học viên hướng dẫn</b><label>Họ tên<input name="who" required></label><label>Vai trò<select name="role"><option value="chinh">Hướng dẫn chính</option><option value="phu">Hướng dẫn phụ</option></select></label><label>Trạng thái<select name="st">'+Object.entries(stL).map(([k,l])=>'<option value="'+k+'">'+l+'</option>').join('')+'</select></label><label>Ghi chú<input name="note" placeholder="Cơ sở đào tạo, số QĐ"></label><div class="row"><button class="btn pri">Thêm học viên</button></div></form>';
   h+='<h3 id="sc-data">Lưu và đồng bộ</h3><p class="lead">Thay đổi được mã hoá và lưu trên trình duyệt đang dùng. Muốn máy khác cũng thấy, bấm Xuất dữ liệu rồi gửi tệp cho Claude để cập nhật bản gốc, hoặc dùng Nhập dữ liệu trên máy kia.</p><div class="acts"><button class="btn" data-scx2="export">Xuất dữ liệu (.json)</button><button class="btn" data-scx2="import">Nhập dữ liệu</button><button class="btn" data-scx2="reset">Xoá thay đổi trên máy này</button><input type="file" id="sc-file" accept="application/json,.json" hidden></div>';
   $('#sc-body').innerHTML=h;
-  $('#tab-sc').innerHTML=[['sc-sum','Tổng quan'],['sc-gap','Còn thiếu gì'],['sc-min','Yêu cầu tối thiểu'],['sc-pub','Công bố'],['sc-sub','Sách thay thế'],['sc-sup','Hướng dẫn'],['sc-teach','Giờ giảng'],['sc-prog','Chương trình'],['sc-comp','Năng lực TC1–TC3'],['sc-gen','Điều kiện chung'],['sc-add','Thêm công trình'],['sc-data','Lưu và đồng bộ']]
+  $('#tab-sc').innerHTML=[['sc-sum','Tổng quan'],['sc-gap','Còn thiếu gì'],['sc-min','Yêu cầu tối thiểu'],['sc-pub','Công bố'],['sc-sub','Sách thay thế'],['sc-sup','Hướng dẫn'],['sc-teach','Giờ giảng'],['sc-prog','Chương trình'],['sc-comp','Năng lực TC1–TC3'],['sc-gen','Điều kiện chung'],['sc-dos','Hồ sơ phải nộp'],['sc-add','Thêm công trình'],['sc-data','Lưu và đồng bộ']]
     .map(([id,l],i)=>'<a data-rgo="'+id+'">'+(i<3?'<b>'+l+'</b>':l)+'</a>').join('');
 }
 function pubRow(p){
@@ -682,9 +690,10 @@ function pubRow(p){
   if(p.st!=='pub') acts+='<button class="btn" data-scp="'+esc(p.n)+'" data-f="st" data-v="pub">Đã đăng</button>';
   else if(p.user||String(p.n).startsWith('C')) acts+='<button class="btn" data-scp="'+esc(p.n)+'" data-f="st" data-v="pend">Đưa về đang chờ</button>';
   if(p.main==='cond') acts+='<button class="btn" data-scp="'+esc(p.n)+'" data-f="main" data-v="1">Đã có bản in</button>';
+  if(p.pb==='cond') acts+='<button class="btn" data-scp="'+esc(p.n)+'" data-f="pb" data-v="ok">Đã có xác nhận phản biện</button>';
   if(p.role==='Cần xác nhận') acts+='<button class="btn" data-scp="'+esc(p.n)+'" data-f="main" data-v="1">Là tác giả chính</button>';
   if(p.user) acts+='<button class="btn" data-scdel="pubs:'+esc(p.n)+'">Xoá</button>';
-  const kindL=p.kind==='intl'?'Quốc tế'+(p.q?' '+p.q:''):p.kind==='dom'?'Trong nước':'Kỷ yếu'+(p.scopus?' Scopus':'');
+  const kindL=p.kind==='intl'?'Quốc tế'+(p.q?' '+p.q:''):p.kind==='dom'?'Trong nước':'Kỷ yếu'+(p.scopus?' Scopus':p.l1j?' quốc tế':'');
   return '<tr><td class="c">['+esc(p.n)+']</td><td data-l="Công bố"><div class="nm">'+esc(p.t)+'</div><div class="sm">'+esc(p.j)+' · '+kindL+(p.nnds?' · NNĐS':'')+'</div>'+(p.note?'<div class="sm">'+esc(p.note)+'</div>':'')+'</td>'+
     '<td data-l="Vai trò, ngày">'+esc(p.role)+'<div class="sm">'+esc(p.date||'')+'</div></td>'+
     '<td data-l="Tính loại 1" class="r">'+T(k,p.st!=='pub'?(p.jdp&&p.jdp.c?'Chờ đăng, sẽ tính':'Chờ đăng, không tính'):j.c?'Tính':'Không tính')+'<div class="sm">'+esc(p.st!=='pub'&&p.jdp&&!p.jdp.c?p.jdp.why:j.why)+'</div>'+(acts?'<div class="acts">'+acts+'</div>':'')+'</td></tr>';
@@ -695,19 +704,21 @@ function gaps(R0){
     let w='Đang chờ đăng có '+(R0.pi+R0.pd)+' bài sẽ được tính khi ra số. ';
     if(R0.bpend) w+='Xuất bản sách chuyên khảo đang chờ thay thêm được tối đa '+R0.bpend+' công bố. ';
     const tot=R0.l1+R0.pi+R0.pd+R0.bpend;
-    w+=tot>=SC.req.l1?'Nếu tất cả về đích thì đạt '+tot+'/12.':'Kể cả khi tất cả về đích vẫn chỉ đạt '+tot+'/12; cần viết thêm '+(SC.req.l1-tot)+' bài là tác giả chính.';
+    w+=tot>=SC.req.l1?'Nếu tất cả về đích thì đạt '+tot+'/'+SC.req.l1+'.':'Kể cả khi tất cả về đích vẫn chỉ đạt '+tot+'/'+SC.req.l1+'; cần viết thêm '+(SC.req.l1-tot)+' bài là tác giả chính.';
     g.push(['Thiếu '+need+' công bố loại 1 là tác giả chính',w]);
   }
-  if(R0.intlAll<SC.req.intl) g.push(['Thiếu '+(SC.req.intl-R0.intlAll)+' công bố quốc tế uy tín','Ưu tiên các bài WoS/Scopus là tác giả thứ nhất hoặc liên hệ.']);
-  if(!R0.teachOk) g.push([R0.nfill?'Giờ giảng chưa đạt':'Chưa có số liệu giờ giảng','Cần 3 năm mỗi năm 180 giờ hoặc 6 năm mỗi năm 90 giờ trực tiếp. Xin xác nhận của Học viện Quân y, điền bảng B.2 Mẫu 01.']);
+  else if(need>-2) g.push([need?'Công bố loại 1 chỉ dư 1 bài':'Công bố loại 1 vừa đủ, chưa có dự phòng','Hội đồng chỉ cần không chấp nhận '+(need?'2':'1')+' bài là thiếu. Đang chờ '+(R0.pi+R0.pd)+' bài sẽ được tính khi ra số.']);
+  if(R0.intlAll<SC.req.intl||R0.q3<SC.req.q3) g.push(['Chưa đủ công bố quốc tế: cần '+SC.req.intl+' bài, trong đó '+SC.req.q3+' bài từ Q3 trở lên','Hiện có '+R0.intlAll+' bài, '+R0.q3+' bài từ Q3. Ưu tiên các bài WoS/Scopus là tác giả thứ nhất hoặc liên hệ.']);
+  if(!R0.teachOk) g.push([R0.nfill?'Giờ giảng chưa đạt':'Chưa có số liệu giờ giảng','Cần tối thiểu 540 giờ trực tiếp trong 3 đến 6 năm học, mỗi năm tính từ 90 đến 180 giờ, từ sau ngày cấp bằng TS. Xin Học viện Quân y xác nhận theo từng năm học.']);
   if(R0.supW<2) g.push(['Chưa đủ 2 suất hướng dẫn thạc sĩ','Hiện có '+nn(R0.supW)+' suất.']);
-  if(!R0.progOk) g.push(['Thiếu minh chứng phát triển chương trình','Xin văn bản đưa chương trình (QĐ 3222/2020) vào áp dụng, hoặc xác nhận học phần mới đã dùng cho đào tạo đại học.']);
+  if(!R0.progOk) g.push(['Thiếu minh chứng phát triển chương trình và học liệu','Cách gần nhất: xin Học viện xác nhận sách Tiếng Việt bổ trợ trình độ B (2024) được dùng trong đào tạo từ trình độ đại học. QĐ 3222/2020 có trước ngày cấp bằng TS nên không dùng được.']);
   if(!R0.phdOk) g.push(['Chưa đủ 3 năm từ ngày cấp bằng TS','Đủ từ '+fmtD(R0.p3)+'.']);
   const cond=R0.P.filter(p=>p.main==='cond'); if(cond.length) g.push(['Chờ bản in xác nhận tác giả liên hệ: '+cond.map(p=>'['+p.n+']').join(', '),'Có bản in thì bấm “Đã có bản in” để tính thêm.']);
+  const cpb=R0.P.filter(p=>p.st==='pub'&&p.pb==='cond'); if(cpb.length) g.push(['Có thể tính thêm bài kỷ yếu quốc tế: '+cpb.map(p=>'['+p.n+']').join(', '),'Xin ban tổ chức xác nhận kỷ yếu có phản biện khoa học, rồi bấm “Đã có xác nhận phản biện”.']);
   const nn2=R0.P.filter(p=>p.jd.c&&p.nnds).length;
-  if(nn2&&!LOC.opt.strict) g.push(['Rủi ro: '+nn2+' bài NNĐS đang được tính','NNĐS đã được bổ sung vào danh mục Bộ KH&CN 2026 (Quyết định 2823 ngày 17/6/2026, STT 364) nhưng danh mục chưa có xếp loại. Nếu NNĐS không được xếp loại 1 thì các bài này mất. Bật “Kịch bản khắt khe” để xem.']);
+  if(nn2&&!LOC.opt.strict) g.push(['Rủi ro: '+nn2+' bài NNĐS đang được tính','NNĐS đã được bổ sung vào danh mục Bộ KH&CN 2026 (Quyết định 2823 ngày 17/6/2026, STT 364) nhưng danh mục chưa có xếp loại. Hiện các bài này được tính theo danh mục HĐGS 2025 (Điều 29.5). Khi có kết quả xếp loại mà NNĐS không đạt loại 1 thì có thể mất; Điều 5.5 xét tính hợp lệ theo thời điểm xác lập nhưng để ngoại lệ cho Điều 29, nên cần hỏi hướng dẫn. Bật “Kịch bản khắt khe” để xem.']);
   const fr=R0.P.filter(p=>p.jd.c&&p.risk==='field').length;
-  if(fr&&!LOC.opt.field) g.push(['Rủi ro phù hợp ngành: '+fr+' bài đang tính','Nội dung thiên về giáo dục học; hội đồng xét theo nội dung (Điều 11.2).']);
+  if(fr&&!LOC.opt.field) g.push(['Rủi ro phù hợp ngành: '+fr+' bài đang tính','Nội dung thiên về giáo dục học; hội đồng xét theo nội dung (Điều 9.1).']);
   const r=readiness(); SC.comp.filter(c=>r.lv(c)===0).forEach(c=>g.push(['Năng lực '+c.id+' chưa có minh chứng: '+c.name,c.need]));
   if(!g.length) g.push(['Đã đủ yêu cầu tối thiểu','Tiếp tục hoàn thiện minh chứng năng lực.']);
   return g;
@@ -744,7 +755,7 @@ function scEvents(){
     const v=Object.fromEntries(new FormData(f).entries()), ty=f.dataset.scf, id='U'+Date.now().toString(36);
     if(ty==='pub'){
       const kind=v.kind==='intl'?'intl':v.kind.startsWith('dom')?'dom':'proc';
-      LOC.add.pubs.push({n:id,t:v.t.trim(),j:v.j.trim(),kind,scopus:v.kind==='procS',l1j:v.kind==='dom1',nnds:kind==='dom'&&isNNDS(v.j),role:v.role,main:ROLE_MAIN.includes(v.role),st:v.st,date:v.date.trim(),q:v.q,risk:v.risk?'field':'',note:'Thêm trên trang ngày '+new Date().toLocaleDateString('vi-VN')});
+      LOC.add.pubs.push({n:id,t:v.t.trim(),j:v.j.trim(),kind,scopus:v.kind==='procS',l1j:v.kind==='dom1'||v.kind==='procH',nnds:kind==='dom'&&isNNDS(v.j),role:v.role,main:ROLE_MAIN.includes(v.role),st:v.st,date:v.date.trim(),q:v.q,risk:v.risk?'field':'',note:'Thêm trên trang ngày '+new Date().toLocaleDateString('vi-VN')});
     }else if(ty==='books'){LOC.add.books.push({id,t:v.t.trim(),role:v.role,st:v.st,note:'Thêm trên trang'})}
     else if(ty==='sup'){LOC.add.sup.push({id,who:v.who.trim(),role:v.role,st:v.st,note:v.note.trim()})}
     scChanged();toast('Đã thêm và tính lại bảng chấm.',3000);
